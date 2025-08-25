@@ -67,8 +67,10 @@ func TestUpdateBuilderPlaceholders(t *testing.T) {
 }
 
 func TestUpdateBuilderRunners(t *testing.T) {
+	var emptySlice []interface{}
+
 	db := &DBStub{}
-	b := Update("test").Set("x", 1).RunWith(db)
+	b := Update("test").Set("x", 1).SetIfNotNil("y", emptySlice).RunWith(db)
 
 	expectedSql := "UPDATE test SET x = ?"
 
