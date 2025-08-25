@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"database/sql"
 	"fmt"
+	"reflect"
 	"sort"
 	"strings"
 
@@ -223,6 +224,25 @@ func (b UpdateBuilder) Table(table string) UpdateBuilder {
 
 // Set adds SET clauses to the query.
 func (b UpdateBuilder) Set(column string, value interface{}) UpdateBuilder {
+	return builder.Append(b, "SetClauses", setClause{column: column, value: value}).(UpdateBuilder)
+}
+
+// SetIfNotNil adds SET clauses to the query if the value is not nil.
+func (b UpdateBuilder) SetIfNotNil(column string, value interface{}) UpdateBuilder {
+	if value == nil {
+		return b
+	}
+
+	v := reflect.ValueOf(value)
+	k := v.Kind()
+	switch k {
+	case reflect.Chan, reflect.Func, reflect.Map, reflect.Pointer,
+		reflect.UnsafePointer, reflect.Interface, reflect.Slice:
+		if v.IsNil() {
+			return b
+		}
+	}
+
 	return builder.Append(b, "SetClauses", setClause{column: column, value: value}).(UpdateBuilder)
 }
 
