@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"reflect"
 	"sort"
 	"strings"
 
@@ -253,6 +254,64 @@ func (b InsertBuilder) Columns(columns ...string) InsertBuilder {
 
 // Values adds a single row's values to the query.
 func (b InsertBuilder) Values(values ...interface{}) InsertBuilder {
+	return builder.Append(b, "Values", values).(InsertBuilder)
+}
+
+// ValuesFromStruct adds a struct's fields values to the query based on the db tag.
+func (b InsertBuilder) ValuesFromStruct(value interface{}) InsertBuilder {
+	val := reflect.ValueOf(value)
+	if val.Kind() == reflect.Ptr {
+		if val.IsNil() {
+			panic("ValuesFromStruct expects a non-nil value")
+		}
+		val = val.Elem()
+	}
+	if val.Kind() != reflect.Struct {
+		panic("ValuesFromStruct expects a struct")
+	}
+
+	data := builder.GetStruct(b).(insertData)
+	if len(data.Columns) == 0 {
+		panic("ValuesFromStruct requires columns to be set first")
+	}
+
+	typ := val.Type()
+
+	// Create a map of db tag to field value
+	fieldMap := make(map[string]interface{})
+	for i := 0; i < val.NumField(); i++ {
+		field := val.Field(i)
+		fieldType := typ.Field(i)
+
+		if !field.CanInterface() {
+			continue
+		}
+
+		dbTag := fieldType.Tag.Get("db")
+		if dbTag == "" {
+			// Use field name if no db tag
+			dbTag = fieldType.Name
+		}
+
+		if dbTag == "-" {
+			// Skip fields marked with db:"-"
+			continue
+		}
+
+		fieldMap[dbTag] = field.Interface()
+	}
+
+	// Create values slice in the order of existing columns
+	values := make([]interface{}, len(data.Columns))
+	for i, col := range data.Columns {
+		if fieldValue, exists := fieldMap[col]; exists {
+			values[i] = fieldValue
+		} else {
+			// If column not found in struct, use nil
+			values[i] = nil
+		}
+	}
+
 	return builder.Append(b, "Values", values).(InsertBuilder)
 }
 
