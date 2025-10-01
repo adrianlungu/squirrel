@@ -203,12 +203,12 @@ func TestInsertBuilderValuesFromStructWithSkippedFields(t *testing.T) {
 		Internal: "internal_value",
 	}
 
-	b := Insert("users").Columns("id", "name", "Internal").ValuesFromStruct(user)
+	b := Insert("users").Columns("id", "name", "internal").ValuesFromStruct(user)
 
 	sql, args, err := b.ToSql()
 	assert.NoError(t, err)
 
-	expectedSQL := "INSERT INTO users (id,name,Internal) VALUES (?,?,?)"
+	expectedSQL := "INSERT INTO users (id,name,internal) VALUES (?,?,?)"
 	assert.Equal(t, expectedSQL, sql)
 
 	// Password should be skipped due to db:"-", Internal should use field name
@@ -230,12 +230,12 @@ func TestInsertBuilderValuesFromStructWithNoDbTags(t *testing.T) {
 	}
 
 	// Use field names as column names when no db tags are present
-	b := Insert("users").Columns("ID", "Name", "Email").ValuesFromStruct(user)
+	b := Insert("users").Columns("id", "name", "email").ValuesFromStruct(user)
 
 	sql, args, err := b.ToSql()
 	assert.NoError(t, err)
 
-	expectedSQL := "INSERT INTO users (ID,Name,Email) VALUES (?,?,?)"
+	expectedSQL := "INSERT INTO users (id,name,email) VALUES (?,?,?)"
 	assert.Equal(t, expectedSQL, sql)
 
 	expectedArgs := []interface{}{5, "Charlie Brown", "charlie@example.com"}

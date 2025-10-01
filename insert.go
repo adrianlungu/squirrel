@@ -289,12 +289,16 @@ func (b InsertBuilder) ValuesFromStruct(value interface{}) InsertBuilder {
 	values := make([]interface{}, 0, len(data.Columns))
 	columns := make([]string, 0, len(data.Columns))
 	for _, col := range data.Columns {
+		columns = append(columns, col)
+
+		// If column is found in struct, use its value
 		if fieldValue, exists := fieldMap[col]; exists {
 			values = append(values, fieldValue)
-			columns = append(columns, col)
+			continue
 		}
 
-		// If column not found in struct, we assume the column does not need to be set
+		// If column is not found in struct, set it to nil
+		values = append(values, nil)
 	}
 
 	// Update columns to only those that have corresponding struct fields
