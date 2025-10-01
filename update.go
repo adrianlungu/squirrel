@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/google/uuid"
 	"github.com/lann/builder"
 )
 
@@ -238,7 +239,17 @@ func (b UpdateBuilder) SetIfNotNil(column string, value interface{}) UpdateBuild
 	switch k {
 	case reflect.Chan, reflect.Func, reflect.Map, reflect.Pointer,
 		reflect.UnsafePointer, reflect.Interface, reflect.Slice:
+		if !v.IsValid() {
+			return b
+		}
+
 		if v.IsNil() {
+			return b
+		}
+	}
+
+	if u, ok := value.(uuid.UUID); ok {
+		if u == uuid.Nil {
 			return b
 		}
 	}

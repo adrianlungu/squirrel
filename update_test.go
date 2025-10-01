@@ -3,6 +3,7 @@ package squirrel
 import (
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -70,7 +71,10 @@ func TestUpdateBuilderRunners(t *testing.T) {
 	var emptySlice []interface{}
 
 	db := &DBStub{}
-	b := Update("test").Set("x", 1).SetIfNotNil("y", emptySlice).RunWith(db)
+	b := Update("test").Set("x", 1).
+		SetIfNotNil("y", emptySlice).
+		SetIfNotNil("z", uuid.Nil).
+		RunWith(db)
 
 	expectedSql := "UPDATE test SET x = ?"
 

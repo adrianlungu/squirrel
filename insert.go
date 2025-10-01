@@ -3,6 +3,7 @@ package squirrel
 import (
 	"bytes"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -10,6 +11,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/iancoleman/strcase"
 	"github.com/lann/builder"
 )
 
@@ -275,42 +277,32 @@ func (b InsertBuilder) ValuesFromStruct(value interface{}) InsertBuilder {
 		panic("ValuesFromStruct requires columns to be set first")
 	}
 
-	typ := val.Type()
-
 	// Create a map of db tag to field value
-	fieldMap := make(map[string]interface{})
-	for i := 0; i < val.NumField(); i++ {
-		field := val.Field(i)
-		fieldType := typ.Field(i)
+	fieldMap := buildFieldMap(val)
 
-		if !field.CanInterface() {
-			continue
-		}
-
-		dbTag := fieldType.Tag.Get("db")
-		if dbTag == "" {
-			// Use field name if no db tag
-			dbTag = fieldType.Name
-		}
-
-		if dbTag == "-" {
-			// Skip fields marked with db:"-"
-			continue
-		}
-
-		fieldMap[dbTag] = field.Interface()
+	// If no fields found, panic
+	if len(fieldMap) == 0 {
+		panic("ValuesFromStruct found no fields to map")
 	}
 
 	// Create values slice in the order of existing columns
-	values := make([]interface{}, len(data.Columns))
-	for i, col := range data.Columns {
+	values := make([]interface{}, 0, len(data.Columns))
+	columns := make([]string, 0, len(data.Columns))
+	for _, col := range data.Columns {
+		columns = append(columns, col)
+
+		// If column is found in struct, use its value
 		if fieldValue, exists := fieldMap[col]; exists {
-			values[i] = fieldValue
-		} else {
-			// If column not found in struct, use nil
-			values[i] = nil
+			values = append(values, fieldValue)
+			continue
 		}
+
+		// If column is not found in struct, set it to nil
+		values = append(values, nil)
 	}
+
+	// Update columns to only those that have corresponding struct fields
+	b = builder.Set(b, "Columns", columns).(InsertBuilder)
 
 	return builder.Append(b, "Values", values).(InsertBuilder)
 }
@@ -354,4 +346,119 @@ func (b InsertBuilder) Select(sb SelectBuilder) InsertBuilder {
 
 func (b InsertBuilder) statementKeyword(keyword string) InsertBuilder {
 	return builder.Set(b, "StatementKeyword", keyword).(InsertBuilder)
+}
+
+// buildFieldMap builds a map of db tag to field value from the given struct value.
+// It respects the "omitempty", "omitzero", "squash", "json" options in the db tag.
+// Fields with db:"-" are skipped. If no db tag is present, the field name is used
+// and converted to snake_case.
+func buildFieldMap(val reflect.Value) map[string]interface{} {
+	fieldMap := make(map[string]interface{})
+	typ := val.Type()
+
+	for i := 0; i < val.NumField(); i++ {
+		field := val.Field(i)
+		fieldType := typ.Field(i)
+
+		if !field.CanInterface() {
+			continue
+		}
+
+		dbTag := fieldType.Tag.Get("db")
+		tagParts := strings.Split(dbTag, ",")
+		tagValue := tagParts[0]
+
+		if tagValue == "" {
+			// Use field name if no db tag, and format it to snake_case as it is the most common convention for SQL databases
+			tagValue = strcase.ToSnake(fieldType.Name)
+		}
+		if tagValue == "-" {
+			// Skip fields marked with db:"-"
+			continue
+		}
+
+		// Check for omitempty and omitzero options
+		var omitEmpty, omitZero, squash, jsonOpt bool
+		for j := 1; j < len(tagParts); j++ {
+			option := strings.TrimSpace(tagParts[j])
+
+			// the following options are mutually exclusive
+			switch {
+			case option == "omitempty":
+				omitEmpty = true
+			case option == "omitzero":
+				omitZero = true
+			}
+
+			// the following options are mutually exclusive
+			switch {
+			case option == "squash":
+				squash = true
+			case option == "json":
+				jsonOpt = true
+			}
+		}
+
+		fieldValue := field.Interface()
+
+		if omitEmpty {
+			if field.Type().Kind() == reflect.Ptr {
+				if !field.IsValid() {
+					continue
+				}
+				if field.IsNil() {
+					continue
+				}
+			} else {
+				if field.IsZero() {
+					continue
+				}
+			}
+		}
+
+		// Skip field if omitzero is set and field is explicitly zero
+		if omitZero && field.IsZero() {
+			continue
+		}
+
+		if squash {
+			var fv reflect.Value
+
+			if field.Kind() == reflect.Ptr {
+				if field.IsNil() {
+					continue
+				}
+				fv = field.Elem()
+			} else {
+				fv = field
+			}
+
+			if fv.Kind() != reflect.Struct {
+				panic("squash option can only be used with struct or pointer to struct fields")
+			}
+
+			// Recursively process the nested struct fields
+			nestedFieldMap := buildFieldMap(fv)
+			for k, v := range nestedFieldMap {
+				fieldMap[k] = v
+			}
+
+			continue
+		}
+
+		// Handle json option by using the json tag if present
+		if jsonOpt {
+			jsonVal, err := json.Marshal(fieldValue)
+			if err != nil {
+				panic(fmt.Sprintf("failed to marshal field %s to JSON: %v", fieldType.Name, err))
+			}
+
+			fieldMap[tagValue] = string(jsonVal)
+			continue
+		}
+
+		fieldMap[tagValue] = fieldValue
+	}
+
+	return fieldMap
 }
